@@ -1,6 +1,6 @@
 # Overnio website
 
-Web page of Overnio, an app with a map of places for camper vans in Europe, in the 20 languages of the app (English at the
+Web page of Overnio, an app with a map of places for camper vans all over the world, in the 20 languages of the app (English at the
 root, the others in folders such as `sk/`). Every language has a home page, the map (`map.html`), a contact page and the
 privacy policy. Address: https://pihik.github.io/overnio-site/
 

@@ -45,7 +45,6 @@ function startMap(root, T) {
   const card = root.querySelector('.place');
 
   const TILE = 256;
-  const MIN_ZOOM = 3;
   const MAX_ZOOM = 18;
   /** From this zoom on every place is drawn on its own. */
   const SINGLE_ZOOM = 14;
@@ -63,7 +62,7 @@ function startMap(root, T) {
   let width = 0;
   let height = 0;
   // Middle of the view in "world" units: the whole Mercator map is 1 x 1.
-  const view = { x: worldX(11), y: worldY(49.5), zoom: 4 };
+  const view = { x: worldX(11), y: worldY(42), zoom: 3 };
 
   function worldX(lng) {
     return lng / 360 + 0.5;
@@ -74,6 +73,8 @@ function startMap(root, T) {
   }
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
   const scale = () => TILE * 2 ** view.zoom;
+  /** Out to the whole world, but not so far that it shows twice side by side. */
+  const minZoom = () => clamp(Math.log2(Math.max(width, TILE) / TILE), 1, 3);
   const text = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key]);
 
   // -------------------------------------------------------------- drawing
@@ -111,8 +112,10 @@ function startMap(root, T) {
     const left = width / 2 - view.x * scale();
     const top = height / 2 - view.y * scale();
     for (let y = Math.max(0, Math.floor(-top / size)); y < count && top + y * size < height; y++) {
-      for (let x = Math.max(0, Math.floor(-left / size)); x < count && left + x * size < width; x++) {
-        const at = [left + x * size, top + y * size, size + 0.5, size + 0.5];
+      for (let column = Math.floor(-left / size); left + column * size < width; column++) {
+        // The world goes on past its edge in the Pacific.
+        const x = ((column % count) + count) % count;
+        const at = [left + column * size, top + y * size, size + 0.5, size + 0.5];
         const image = tile(z, x, y, true);
         if (image) {
           ctx.drawImage(image, ...at);
@@ -197,36 +200,40 @@ function startMap(root, T) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const g of groupsAt(Math.floor(view.zoom))) {
-      const x = toX(g.x);
       const y = toY(g.y);
-      if (x < -30 || y < -30 || x > width + 30 || y > height + 30) continue;
+      if (y < -30 || y > height + 30) continue;
       const r = g.count === 1 ? 13 : g.count < 10 ? 14 : g.count < 100 ? 17 : g.count < 1000 ? 20 : 23;
-      if (g.count === 1) {
-        pin(g.spot, x, y, r);
-      } else {
-        disc(x, y, r, '#2f3f8f');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(short(g.count), x, y + 1);
+      for (const x of [toX(g.x - 1), toX(g.x), toX(g.x + 1)]) {
+        if (x < -30 || x > width + 30) continue;
+        if (g.count === 1) {
+          pin(g.spot, x, y, r);
+        } else {
+          disc(x, y, r, '#2f3f8f');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(short(g.count), x, y + 1);
+        }
+        drawn.push({ g, x, y, r });
       }
-      drawn.push({ g, x, y, r });
     }
-    if (selected) pin(selected, toX(selected.x), toY(selected.y), 20);
+    if (selected) for (const turn of [-1, 0, 1]) pin(selected, toX(selected.x + turn), toY(selected.y), 20);
   }
 
   // -------------------------------------------------------------- moving
 
   let animation = 0;
   function set(x, y, zoom) {
-    view.zoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
-    view.x = clamp(x, 0, 1);
+    view.zoom = clamp(zoom, minZoom(), MAX_ZOOM);
+    view.x = x - Math.floor(x);
     view.y = clamp(y, 0, 1);
     redraw();
   }
   function glide(x, y, zoom) {
     cancelAnimationFrame(animation);
-    zoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    zoom = clamp(zoom, minZoom(), MAX_ZOOM);
     if (still.matches) return set(x, y, zoom);
     const from = { ...view };
+    // The shorter way round the world.
+    x += Math.round(from.x - x);
     const start = performance.now();
     const step = (now) => {
       const p = clamp((now - start) / 280, 0, 1);
@@ -238,7 +245,7 @@ function startMap(root, T) {
   }
   /** Zooms and keeps the point under the pointer where it is. */
   function zoomAt(px, py, zoom, move) {
-    zoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
+    zoom = clamp(zoom, minZoom(), MAX_ZOOM);
     const before = scale();
     const after = TILE * 2 ** zoom;
     const dx = px - width / 2;
